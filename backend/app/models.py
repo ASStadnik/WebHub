@@ -24,6 +24,7 @@ class Ticket(DbBase):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     userId = Column(Integer, ForeignKey("users.id"), nullable=False)
+    assigneeId = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     categoryId = Column(Integer, ForeignKey("categories.id"), nullable=False)
     title = Column(String(100), nullable=False)
     text = Column(String(500), nullable=False)

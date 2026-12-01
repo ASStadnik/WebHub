@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import './MyTickets.css'
+import { roleNames } from '../roles.js'
 import { apiFetch } from '../api.js'
+import TicketFilters, { filterTickets, emptyFilters } from '../components/TicketFilters.jsx'
 
 
 function MyTickets() {
     const [tickets, setTickets] = useState([])
+    const [filters, setFilters] = useState(emptyFilters)
     const [openTicketId, setOpenTicketId] = useState(null)
     const [comments, setComments] = useState([])
     const [commentText, setCommentText] = useState('')
@@ -150,6 +153,8 @@ function MyTickets() {
 }
 
 
+    const visibleTickets = filterTickets(tickets, filters)
+
     return (
         <div className="ticketsPage">
 
@@ -158,14 +163,15 @@ function MyTickets() {
                 <p>История ваших обращений</p>
             </div>
 
+            <TicketFilters tickets={tickets} filters={filters} setFilters={setFilters} count={visibleTickets.length} />
             <div className="ticketList">
 
-                {tickets.length === 0 ? (
+                {visibleTickets.length === 0 ? (
                     <div className="emptyTickets">
-                        У вас пока нет заявок
+                        {tickets.length ? 'По выбранным фильтрам ничего не найдено' : 'У вас пока нет заявок'}
                     </div>
                 ) : (
-                    tickets.map(ticket => (
+                    visibleTickets.map(ticket => (
                         <div
                             className="ticketCard"
                             key={ticket.id}
@@ -205,6 +211,8 @@ function MyTickets() {
                                 {ticket.status === 'DONE' && 'Выполнена'}
                             </div>
 
+
+                            <div className="ticketAssignee">Исполнитель: {ticket.assigneeName || 'Не назначен'}</div>
 
                             {ticket.status === 'NEW' && (
                                 <button
@@ -249,9 +257,7 @@ function MyTickets() {
                                                     </b>
 
                                                     <span>
-                                                        {comment.userRole === 'ADMIN'
-                                                            ? 'Администратор'
-                                                            : 'Пользователь'}
+                                                        {roleNames[comment.userRole]}
                                                     </span>
 
                                                 </div>

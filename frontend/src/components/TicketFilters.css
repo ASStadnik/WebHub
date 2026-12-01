@@ -1,0 +1,32 @@
+.ticketFiltersPanel {
+    padding: 18px 22px;
+    margin-bottom: 18px;
+    background: white;
+    border: 1px solid #e1eaf3;
+    border-radius: 14px;
+}
+.adminTickets > .ticketFiltersPanel { margin-bottom: 0; }
+.ticketFiltersTop {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    color: #34465a;
+}
+.ticketFiltersTop span { color: #718295; font-size: 13px; }
+.ticketFiltersFields { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.ticketFiltersFields label { display: flex; flex-direction: column; gap: 7px; color: #718295; font-size: 14px; flex: 1 1 160px; min-width: 0; }
+.ticketFiltersFields select, .ticketFiltersFields button {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid #d5e2ef;
+    border-radius: 10px;
+    background: #f8fbff;
+    color: #34465a;
+    font-size: 14px;
+    cursor: pointer;
+}
+.ticketFiltersFields button { background: white; color: #438fd0; }
+.ticketFiltersFields button:hover { background: #eaf4ff; }
+.ticketFiltersFields select:focus-visible, .ticketFiltersFields button:focus-visible { outline: 2px solid #5aa9e6; outline-offset: 2px; }

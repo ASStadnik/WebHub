@@ -12,3 +12,6 @@ class TicketStatus(BaseModel):
 
 class TicketPriority(BaseModel):
     priority: str
+
+class TicketAssignee(BaseModel):
+    assigneeId: int | None

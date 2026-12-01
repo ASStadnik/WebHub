@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import './AddUserModal.css'
+import { roleNames } from '../roles.js'
 import { apiFetch } from '../api.js'
 
 function AddUserModal({ close, userAdded }) {
     const [name, setName] = useState('')
     const [login, setLogin] = useState('')
     const [userPass, setUserPass] = useState('')
+    const [role, setRole] = useState('USER')
     const [msg, setMsg] = useState('')
 
     function addUser() {
@@ -30,7 +32,8 @@ function AddUserModal({ close, userAdded }) {
         body: JSON.stringify({
             name: name,
             login: login,
-            userPass: userPass
+            userPass: userPass,
+            role: role
         })
     })
         .then(res => {
@@ -47,6 +50,7 @@ function AddUserModal({ close, userAdded }) {
             setName('')
             setLogin('')
             setUserPass('')
+            setRole('USER')
 
             userAdded()
         })
@@ -89,6 +93,13 @@ function AddUserModal({ close, userAdded }) {
                     value={userPass}
                     onChange={(e) => setUserPass(e.target.value)}
                 />
+
+                <label htmlFor="newUserRole">Роль</label>
+                <select id="newUserRole" value={role} onChange={e => setRole(e.target.value)}>
+                    {Object.entries(roleNames).map(([value, name]) => (
+                        <option key={value} value={value}>{name}</option>
+                    ))}
+                </select>
 
                 <button
                     type="button"

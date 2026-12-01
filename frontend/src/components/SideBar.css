@@ -136,3 +136,6 @@
 .changePassBtn:hover {
     background: #dceeff;
 }
+.myTasksLink { display: flex; align-items: center; justify-content: space-between; }
+.myTasksCount { background: #5aa9e6; color: white; border-radius: 12px; padding: 2px 8px; font-size: 12px; }
+.sideBar { overflow-y: auto; }

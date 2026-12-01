@@ -41,7 +41,8 @@
     font-size: 16px;
 }
 
-.addUserModal input {
+.addUserModal input,
+.addUserModal select {
     width: 100%;
     padding: 14px 16px;
     margin-bottom: 14px;
@@ -58,7 +59,8 @@
     outline: none;
 }
 
-.addUserModal input:focus {
+.addUserModal input:focus,
+.addUserModal select:focus {
     border-color: #5aa9e6;
 }
 
@@ -106,3 +108,4 @@
     background: #eaf4ff;
     color: #458dc9;
 }
+.addUserModal label { display: block; margin-bottom: 8px; color: #687787; }

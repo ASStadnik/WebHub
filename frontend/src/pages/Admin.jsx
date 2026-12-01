@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react'
 import './Admin.css'
+import { roleNames } from '../roles.js'
 import AddUserModal from '../components/AddUserModal.jsx'
 import { apiFetch } from '../api.js'
+import TicketFilters, { filterTickets, emptyFilters } from '../components/TicketFilters.jsx'
 
-function Admin() {
+function Admin({ currentUser, onlyAssigned = false }) {
+    const [taskFilter, setTaskFilter] = useState("ACTIVE")
+    const [loadError, setLoadError] = useState("")
+    const [loading, setLoading] = useState(true)
+    const isAdmin = currentUser.role === 'ADMIN'
+    const [roleDrafts, setRoleDrafts] = useState({})
+    const [assignees, setAssignees] = useState([])
+    const [assigning, setAssigning] = useState({})
     const [tickets, setTickets] = useState([])
+    const [filters, setFilters] = useState(emptyFilters)
     const [users, setUsers] = useState([])
     const [showAddUser, setShowAddUser] = useState(false)
     const [section, setSection] = useState('tickets')
@@ -20,7 +30,9 @@ function Admin() {
             return
         }
 
-        apiFetch('/api/admin/tickets', {
+        let active = true
+        function loadTickets() {
+        apiFetch(onlyAssigned ? '/api/support/my-tasks' : '/api/admin/tickets', {
             headers: {
                 'Authorization': `Bearer ${token}`
             }
@@ -33,13 +45,22 @@ function Admin() {
                 return res.json()
             })
             .then(data => {
-                setTickets(data)
+                if (active) { setTickets(data); setLoadError('') }
             })
             .catch(err => {
-                console.log(err)
-                setTickets([])
-            })
+                if (active) setLoadError(err.message)
+            }).finally(() => { if (active) setLoading(false) })
+        }
+        loadTickets()
+        if (onlyAssigned) {
+            const timer = setInterval(loadTickets, 10000)
+            window.addEventListener('focus', loadTickets)
+            return () => { active = false; clearInterval(timer); window.removeEventListener('focus', loadTickets) }
+        }
 
+
+        if (!isAdmin) return
+        loadAssignees()
 
         apiFetch('/api/admin/users', {
             headers: {
@@ -61,8 +82,33 @@ function Admin() {
                 setUsers([])
             })
 
-    }, [])
+    }, [isAdmin, onlyAssigned])
 
+
+    function loadAssignees() {
+        return apiFetch('/api/admin/assignees', {
+            headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+        }).then(res => {
+            if (!res.ok) throw new Error('Ошибка загрузки исполнителей')
+            return res.json()
+        }).then(setAssignees).catch(err => alert(err.message))
+    }
+
+    function changeAssignee(ticketId, assigneeId) {
+        setAssigning(old => ({ ...old, [ticketId]: true }))
+        apiFetch(`/api/admin/tickets/${ticketId}/assignee`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+            body: JSON.stringify({ assigneeId })
+        }).then(async res => {
+            const data = await res.json()
+            if (!res.ok) throw new Error(data.detail || 'Ошибка назначения исполнителя')
+            return data
+        }).then(data => {
+            setTickets(old => old.map(ticket => ticket.id === ticketId ? { ...ticket, ...data } : ticket))
+        }).catch(err => alert(err.message))
+          .finally(() => setAssigning(old => ({ ...old, [ticketId]: false })))
+    }
 
     function changeStatus(ticketId, status) {
         const token = localStorage.getItem('token')
@@ -146,6 +192,8 @@ function Admin() {
 
     function loadUsers() {
         const token = localStorage.getItem('token')
+
+        if (!isAdmin) return
 
         apiFetch('/api/admin/users', {
             headers: {
@@ -275,6 +323,8 @@ function Admin() {
                 setUsers(
                     users.filter(user => user.id !== userId)
                 )
+                setTickets(old => old.map(ticket => ticket.assigneeId === userId ? { ...ticket, assigneeId: null, assigneeName: null } : ticket))
+                loadAssignees()
             })
             .catch(err => {
                 alert(err.message || 'Ошибка удаления пользователя')
@@ -315,17 +365,64 @@ function Admin() {
 }
 
 
+    function changeRole(userId, role) {
+        if (!window.confirm('Изменить роль пользователя?')) return
+        const token = localStorage.getItem('token')
+        apiFetch(`/api/admin/users/${userId}/role`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ role })
+        })
+            .then(async res => {
+                const data = await res.json()
+                if (!res.ok) throw new Error(data.detail || 'Ошибка изменения роли')
+                return data
+            })
+            .then(data => {
+                setUsers(old => old.map(user => user.id === userId ? { ...user, role: data.role } : user))
+                if (data.role !== "SYSADMIN") setTickets(old => old.map(ticket => ticket.assigneeId === userId ? { ...ticket, assigneeId: null, assigneeName: null } : ticket))
+                loadAssignees()
+                setRoleDrafts(old => {
+                    const updated = { ...old }
+                    delete updated[userId]
+                    return updated
+                })
+            })
+            .catch(err => alert(err.message))
+    }
+
+    const statusTickets = onlyAssigned ? tickets.filter(ticket =>
+        taskFilter === 'ALL' || (taskFilter === 'ACTIVE' ? ticket.status !== 'DONE' : ticket.status === taskFilter)
+    ) : tickets
+    const visibleTickets = filterTickets(statusTickets, filters)
+
     return (
         <div className="adminPage">
 
             <div className="adminTop">
                 <div>
-                    <h1>Админ-панель</h1>
+                    <h1>{onlyAssigned ? 'Мои задачи' : isAdmin ? 'Админ-панель' : 'Все заявки'}</h1>
+                    {onlyAssigned && <p>Заявки, назначенные вам на выполнение</p>}
                 </div>
             </div>
 
+            {onlyAssigned && <>
+                <div className="taskStats">
+                    {[["NEW", "Новые"], ["IN_PROGRESS", "В работе"], ["DONE", "Выполнено"]].map(([status, label]) => (
+                        <div className="taskStat" key={status}>
+                            <span>{label}</span>
+                            <h2>{tickets.filter(ticket => ticket.status === status).length}</h2>
+                        </div>
+                    ))}
+                </div>
+                <div className="adminMenu taskFilters">
+                    {[["ACTIVE", "Активные"], ["NEW", "Новые"], ["IN_PROGRESS", "В работе"], ["DONE", "Выполненные"], ["ALL", "Все задачи"]].map(([value, label]) => (
+                        <button key={value} type="button" className={`adminMenuBtn ${taskFilter === value ? 'active' : ''}`} onClick={() => setTaskFilter(value)}>{label}</button>
+                    ))}
+                </div>
+            </>}
 
-            <div className="adminMenu">
+            {!onlyAssigned && <div className="adminMenu">
 
                 <button
                     type="button"
@@ -339,6 +436,7 @@ function Admin() {
                     Все заявки
                 </button>
 
+                {isAdmin && (<>
                 <button
                     type="button"
                     className={
@@ -359,18 +457,20 @@ function Admin() {
                     + Создать пользователя
                 </button>
 
-            </div>
+                </>)}
+            </div>}
 
 
             {section === 'tickets' && (
                 <div className="adminTickets">
+                    <TicketFilters tickets={tickets} filters={filters} setFilters={setFilters} count={visibleTickets.length} hideStatus={onlyAssigned} hideAssignee={onlyAssigned} />
 
-                    {tickets.length === 0 ? (
+                    {loadError ? <div className="adminEmpty">{loadError}</div> : loading ? <div className="adminEmpty">Загрузка...</div> : visibleTickets.length === 0 ? (
                         <div className="adminEmpty">
-                            Заявок пока нет
+                            {tickets.length ? 'По выбранным фильтрам ничего не найдено' : onlyAssigned ? 'В этом разделе пока нет задач' : 'Заявок пока нет'}
                         </div>
                     ) : (
-                        tickets.map(ticket => (
+                        visibleTickets.map(ticket => (
 
                             <div
                                 className="adminTicket"
@@ -436,6 +536,20 @@ function Admin() {
 
                                 </div>
 
+
+                                <div className="adminAssignee">
+                                    <span><b>Исполнитель:</b> {ticket.assigneeName || 'Не назначен'}</span>
+                                    {isAdmin ? (
+                                        <select aria-label="Исполнитель" value={ticket.assigneeId ?? ''}
+                                            disabled={assigning[ticket.id]}
+                                            onChange={e => changeAssignee(ticket.id, e.target.value ? Number(e.target.value) : null)}>
+                                            <option value="">Не назначен</option>
+                                            {assignees.map(person => <option key={person.id} value={person.id}>{person.name} ({person.login})</option>)}
+                                        </select>
+                                    ) : ticket.assigneeId == null && ticket.status !== 'DONE' ? (
+                                        <button type="button" disabled={assigning[ticket.id]} onClick={() => changeAssignee(ticket.id, currentUser.id)}>Назначить себя</button>
+                                    ) : ticket.assigneeId === currentUser.id ? <span className="assignedToMe">Назначена вам</span> : null}
+                                </div>
 
                                 <div className="adminControls">
 
@@ -504,6 +618,7 @@ function Admin() {
                                         ? 'Скрыть комментарии'
                                         : 'Комментарии'}
                                 </button>
+                                {isAdmin && (
                                 <button
                                     type="button"
                                     className="deleteAdminTicketBtn"
@@ -511,6 +626,7 @@ function Admin() {
                                 >
                                     Удалить заявку
                                 </button>
+                                )}
 
                                 {openTicketId === ticket.id && (
                                     <div className="adminComments">
@@ -534,9 +650,7 @@ function Admin() {
                                                         </b>
 
                                                         <span>
-                                                            {comment.userRole === 'ADMIN'
-                                                                ? 'Администратор'
-                                                                : 'Пользователь'}
+                                                            {roleNames[comment.userRole]}
                                                         </span>
 
                                                     </div>
@@ -588,7 +702,7 @@ function Admin() {
             )}
 
 
-            {section === 'users' && (
+            {isAdmin && section === 'users' && (
                 <div className="adminUsers">
 
                     <h2>Пользователи</h2>
@@ -620,9 +734,7 @@ function Admin() {
                                     <div
                                         className={`adminUserRole ${user.role}`}
                                     >
-                                        {user.role === 'ADMIN'
-                                            ? 'Администратор'
-                                            : 'Пользователь'}
+                                        {roleNames[user.role]}
                                     </div>
                                     {user.role !== 'ADMIN' && (
                                     <button
@@ -634,6 +746,19 @@ function Admin() {
                                     </button>
                                 )}
 
+                                    {user.id !== currentUser.id && (
+                                        <div className="roleControls">
+                                            <select aria-label="Роль пользователя" value={roleDrafts[user.id] ?? user.role}
+                                                onChange={e => setRoleDrafts(old => ({ ...old, [user.id]: e.target.value }))}>
+                                                {Object.entries(roleNames).map(([value, name]) => (
+                                                    <option key={value} value={value}>{name}</option>
+                                                ))}
+                                            </select>
+                                            <button type="button" disabled={(roleDrafts[user.id] ?? user.role) === user.role}
+                                                onClick={() => changeRole(user.id, roleDrafts[user.id])}>Сохранить</button>
+                                        </div>
+                                    )}
+
                                 </div>
                             ))
                         )}
@@ -643,10 +768,10 @@ function Admin() {
             )}
 
 
-            {showAddUser && (
+            {isAdmin && showAddUser && (
                 <AddUserModal
                     close={() => setShowAddUser(false)}
-                    userAdded={loadUsers}
+                    userAdded={() => { loadUsers(); loadAssignees() }}
                 />
             )}
 

@@ -1,12 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import LoginModal from './LoginModal.jsx'
 import './SideBar.css'
+import { roleNames } from '../roles.js'
+import { apiFetch } from '../api.js'
 import ChangePassModal from './ChangePassModal.jsx'
 
 function SideBar({ user, setUser }) {
     const [showLogin, setShowLogin] = useState(false)
     const [showPass, setShowPass] = useState(false)
+    const [taskCount, setTaskCount] = useState(null)
+    useEffect(() => {
+        if (user?.role !== 'SYSADMIN') return
+        let active = true
+        function loadCount() {
+            const token = localStorage.getItem('token')
+            if (!token) return
+            apiFetch('/api/support/my-tasks', { headers: { Authorization: `Bearer ${token}` } })
+                .then(res => { if (!res.ok) throw new Error('Ошибка загрузки задач'); return res.json() })
+                .then(data => { if (active) setTaskCount(data.filter(ticket => ticket.status !== 'DONE').length) })
+                .catch(() => { if (active) setTaskCount(null) })
+        }
+        loadCount()
+        const timer = setInterval(loadCount, 10000)
+        window.addEventListener('focus', loadCount)
+        return () => { active = false; clearInterval(timer); window.removeEventListener('focus', loadCount) }
+    }, [user?.id, user?.role])
     function logout() {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
@@ -28,6 +47,14 @@ function SideBar({ user, setUser }) {
                     Админ-панель
                 </NavLink>
             )}
+                {user?.role === 'SYSADMIN' && (
+                    <>
+                        <NavLink to="/support">Все заявки</NavLink>
+                        <NavLink to="/my-tasks" className={({ isActive }) => `myTasksLink ${isActive ? 'active' : ''}`}>
+                            Мои задачи {taskCount !== null && <span className="myTasksCount">{taskCount}</span>}
+                        </NavLink>
+                    </>
+                )}
             </nav>
 
             {user ? (
@@ -39,7 +66,7 @@ function SideBar({ user, setUser }) {
                     <div className="userInfo">
                         <p className="userName">{user.name}</p>
                         <span>
-                            {user.role === 'ADMIN' ? 'Администратор' : 'Пользователь'}
+                            {roleNames[user.role]}
                         </span>
                     </div>
                     <button

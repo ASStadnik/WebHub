@@ -398,3 +398,23 @@
 .deleteAdminTicketBtn:hover {
     background: #fff3f3;
 }
+.adminUserRole.SYSADMIN { background: #e6f6ec; color: #459460; }
+.adminComment.SYSADMIN { background: #eef8f1; }
+.userList { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.adminUserCard { flex-wrap: wrap; gap: 12px; }
+.roleControls { display: flex; gap: 8px; width: 100%; padding-top: 12px; border-top: 1px solid #e5edf5; }
+.roleControls select { flex: 1; min-width: 0; padding: 8px; border: 1px solid #d5e2ef; border-radius: 9px; background: #f8fbff; color: #34465a; }
+.roleControls button { padding: 8px 12px; border: none; border-radius: 9px; background: #5aa9e6; color: white; cursor: pointer; }
+.roleControls button:disabled { opacity: .5; cursor: default; }
+
+.adminAssignee { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 18px; color: #718295; font-size: 14px; }
+.adminAssignee select { max-width: 100%; padding: 10px 12px; border: 1px solid #d5e2ef; border-radius: 10px; background: #f8fbff; color: #34465a; }
+.adminAssignee button { padding: 10px 16px; border: none; border-radius: 10px; background: #5aa9e6; color: white; cursor: pointer; }
+.adminAssignee button:disabled { opacity: .5; cursor: default; }
+.assignedToMe { color: #459460; background: #e6f6ec; border-radius: 8px; padding: 7px 10px; }
+
+.taskStats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 18px; margin-bottom: 24px; }
+.taskStat { background: white; border: 1px solid #e1eaf3; border-radius: 16px; padding: 22px; }
+.taskStat span { color: #8b9bad; font-size: 14px; }
+.taskStat h2 { margin: 12px 0 0; color: #4d9fe6; font-size: 30px; }
+.taskFilters { flex-wrap: wrap; }

@@ -6,8 +6,8 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from .database import dbSess
 from .models import User, Category, Ticket, Comment
-from .TicketData import TicketAdd, TicketStatus, TicketPriority
-from .UserData import UserReg, UserLog, PassChange
+from .TicketData import TicketAdd, TicketStatus, TicketPriority, TicketAssignee
+from .UserData import UserReg, UserLog, PassChange, UserRole
 from datetime import datetime, timedelta, timezone
 from .config import sett
 from .CommentData import CommentAdd
@@ -31,21 +31,18 @@ security = HTTPBearer()
 
 def checkToken(auth: HTTPAuthorizationCredentials = Depends(security)):
     try:
-        token = auth.credentials
-
         data = jwt.decode(
-            token,
-            sett.jwtKey,
-            algorithms=["HS256"]
+            auth.credentials, sett.jwtKey, algorithms=["HS256"],
+            options={"require": ["id", "exp"]}
         )
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Неверный токен")
 
-        return data
-
-    except:
-        raise HTTPException(
-            status_code=401,
-            detail="Неверный токен"
-        )
+    with dbSess() as sess:
+        user = sess.get(User, data["id"])
+        if user is None:
+            raise HTTPException(status_code=401, detail="Пользователь не найден")
+        return {"id": user.id, "name": user.name, "login": user.login, "role": user.role}
 
 
 def checkAdmin(userData = Depends(checkToken)):
@@ -56,6 +53,34 @@ def checkAdmin(userData = Depends(checkToken)):
         )
 
     return userData
+
+def checkSysAdmin(userData = Depends(checkToken)):
+    if userData["role"] not in ["ADMIN", "SYSADMIN"]:
+        raise HTTPException(status_code=403, detail="Нет доступа")
+    return userData
+
+
+@app.patch("/api/admin/users/{userId}/role")
+def changeUserRole(userId: int, data: UserRole, userData = Depends(checkAdmin)):
+    if userId == userData["id"]:
+        raise HTTPException(status_code=400, detail="Нельзя изменить собственную роль")
+
+    with dbSess() as sess:
+        # Блокируем записи администраторов до завершения изменения роли.
+        admins = sess.query(User).filter(User.role == "ADMIN").order_by(User.id).with_for_update().all()
+        if not any(admin.id == userData["id"] for admin in admins):
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        user = sess.query(User).filter(User.id == userId).with_for_update().first()
+        if user is None:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+        if user.role == "ADMIN" and data.role != "ADMIN" and len(admins) <= 1:
+            raise HTTPException(status_code=400, detail="Должен остаться хотя бы один администратор")
+        if user.role == "SYSADMIN" and data.role != "SYSADMIN":
+            sess.query(Ticket).filter(Ticket.assigneeId == userId).update({Ticket.assigneeId: None})
+        user.role = data.role
+        sess.commit()
+        return {"message": "Роль изменена", "role": data.role}
+
 
 #Админские запросы
 @app.delete("/api/admin/tickets/{ticketId}")
@@ -91,17 +116,60 @@ def deleteAdminTicket(
         "message": "Заявка удалена"
     }
 
-@app.get("/api/admin/tickets")
-def getAdminTickets(userData = Depends(checkAdmin)):
-    sess = dbSess()
+@app.get("/api/admin/assignees")
+def getAssignees(userData = Depends(checkToken)):
+    with dbSess() as sess:
+        users = sess.query(User).filter(User.role == "SYSADMIN").order_by(User.name).all()
+        return [{"id": user.id, "name": user.name, **({"login": user.login} if userData["role"] in ["ADMIN", "SYSADMIN"] else {})} for user in users]
 
-    tickets = sess.query(Ticket).order_by(
-        Ticket.createdAt.desc()
-    ).all()
+
+@app.patch("/api/admin/tickets/{ticketId}/assignee")
+def changeTicketAssignee(ticketId: int, data: TicketAssignee, userData = Depends(checkSysAdmin)):
+    with dbSess() as sess:
+        actor = sess.query(User).filter(User.id == userData["id"]).with_for_update().first()
+        if actor is None or actor.role not in ["ADMIN", "SYSADMIN"]:
+            raise HTTPException(status_code=403, detail="Нет доступа")
+        if actor.role == "SYSADMIN" and data.assigneeId != actor.id:
+            raise HTTPException(status_code=403, detail="Можно назначить только себя")
+        assignee = None
+        if data.assigneeId is not None:
+            assignee = sess.query(User).filter(User.id == data.assigneeId).with_for_update().first()
+            if assignee is None or assignee.role != "SYSADMIN":
+                raise HTTPException(status_code=400, detail="Исполнителем может быть только системный администратор")
+        ticket = sess.query(Ticket).filter(Ticket.id == ticketId).with_for_update().first()
+        if ticket is None:
+            raise HTTPException(status_code=404, detail="Заявка не найдена")
+        if actor.role == "SYSADMIN" and (ticket.assigneeId not in [None, actor.id] or ticket.status == "DONE"):
+            raise HTTPException(status_code=409, detail="Заявка уже назначена или выполнена")
+        ticket.assigneeId = data.assigneeId
+        result = {"assigneeId": data.assigneeId, "assigneeName": assignee.name if assignee else None}
+        sess.commit()
+        return result
+
+
+@app.get("/api/admin/tickets")
+def getAdminTickets(userData = Depends(checkSysAdmin)):
+    return listSupportTickets()
+
+
+@app.get("/api/support/my-tasks")
+def getMyTasks(userData = Depends(checkSysAdmin)):
+    if userData["role"] != "SYSADMIN":
+        raise HTTPException(status_code=403, detail="Нет доступа")
+    return listSupportTickets(userData["id"])
+
+
+def listSupportTickets(assigneeId=None):
+    sess = dbSess()
+    query = sess.query(Ticket)
+    if assigneeId is not None:
+        query = query.filter(Ticket.assigneeId == assigneeId)
+    tickets = query.order_by(Ticket.createdAt.desc()).all()
 
     result = []
 
     for ticket in tickets:
+        assignee = sess.get(User, ticket.assigneeId) if ticket.assigneeId is not None else None
         user = sess.query(User).filter(
             User.id == ticket.userId
         ).first()
@@ -121,6 +189,8 @@ def getAdminTickets(userData = Depends(checkAdmin)):
             "text": ticket.text,
             "status": ticket.status,
             "priority": ticket.priority,
+            "assigneeId": ticket.assigneeId,
+            "assigneeName": assignee.name if assignee else None,
             "createdAt": ticket.createdAt
         })
 
@@ -132,7 +202,7 @@ def getAdminTickets(userData = Depends(checkAdmin)):
 def changeTicketStatus(
     ticketId: int,
     data: TicketStatus,
-    userData = Depends(checkAdmin)
+    userData = Depends(checkSysAdmin)
 ):
     if data.status not in ["NEW", "IN_PROGRESS", "DONE"]:
         raise HTTPException(
@@ -166,7 +236,7 @@ def changeTicketStatus(
 def changeTicketPriority(
     ticketId: int,
     data: TicketPriority,
-    userData = Depends(checkAdmin)
+    userData = Depends(checkSysAdmin)
 ):
     if data.priority not in ["LOW", "NORMAL", "HIGH"]:
         raise HTTPException(
@@ -220,7 +290,7 @@ def addUser(data: UserReg, userData = Depends(checkAdmin)):
         name=data.name,
         login=data.login,
         passHash=passHash,
-        role="USER"
+        role=data.role
     )
 
     sess.add(user)
@@ -325,7 +395,7 @@ def addComment(
             detail="Заявка не найдена"
         )
 
-    if userData["role"] != "ADMIN" and ticket.userId != userData["id"]:
+    if userData["role"] not in ["ADMIN", "SYSADMIN"] and ticket.userId != userData["id"]:
         sess.close()
         raise HTTPException(
             status_code=403,
@@ -371,7 +441,7 @@ def getComments(
             detail="Заявка не найдена"
         )
 
-    if userData["role"] != "ADMIN" and ticket.userId != userData["id"]:
+    if userData["role"] not in ["ADMIN", "SYSADMIN"] and ticket.userId != userData["id"]:
         sess.close()
         raise HTTPException(
             status_code=403,
@@ -481,6 +551,7 @@ def getMe(data = Depends(checkToken)):
     return {
         "id": data["id"],
         "login": data["login"],
+        "name": data["name"],
         "role": data["role"]
     }
 
@@ -510,6 +581,7 @@ def getTickets(userData = Depends(checkToken)):
     data = []
 
     for ticket in tickets:
+        assignee = sess.get(User, ticket.assigneeId) if ticket.assigneeId is not None else None
         cat = sess.query(Category).filter(
             Category.id == ticket.categoryId
         ).first()
@@ -522,6 +594,8 @@ def getTickets(userData = Depends(checkToken)):
             "text": ticket.text,
             "status": ticket.status,
             "priority": ticket.priority,
+            "assigneeId": ticket.assigneeId,
+            "assigneeName": assignee.name if assignee else None,
             "createdAt": ticket.createdAt
         })
 
